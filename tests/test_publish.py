@@ -20,9 +20,12 @@ def check(name, conclusion='success', status='completed'):
 
 
 class PublishGates(unittest.TestCase):
+    # Replace the mapping instead of clearing/restoring the native environment:
+    # Windows Python can drop originally empty variables during that restoration,
+    # breaking subsequent Git commands that inherit GIT_CONFIG_VALUE_* entries.
     def test_rejects_local_branch_and_wrong_tag_before_network(self):
         for change in [{'GITHUB_ACTIONS': 'false'}, {'GITHUB_REF': 'refs/heads/other'}, {'RELEASE_TAG': 'v2.0.0'}]:
-            with self.subTest(change=change), patch.dict('os.environ', ENV | change, clear=True), patch.object(publish_preview, 'gh') as gh:
+            with self.subTest(change=change), patch.object(publish_preview.os, 'environ', ENV | change), patch.object(publish_preview, 'gh') as gh:
                 with self.assertRaises(ValueError): publish_preview.main()
                 gh.assert_not_called()
 
@@ -30,7 +33,7 @@ class PublishGates(unittest.TestCase):
         for windows in [None, check('validate (windows-latest)', 'failure'), check('validate (windows-latest)', None, 'in_progress')]:
             results = [check('validate (ubuntu-latest)')]
             if windows: results.append(windows)
-            with self.subTest(windows=windows), patch.dict('os.environ', ENV, clear=True), patch.object(
+            with self.subTest(windows=windows), patch.object(publish_preview.os, 'environ', ENV), patch.object(
                 publish_preview, 'gh', return_value=json.dumps([{'check_runs': results}])) as gh:
                 with self.assertRaisesRegex(ValueError, 'exact-commit'): publish_preview.main()
                 self.assertEqual(gh.call_count, 1)
@@ -38,7 +41,7 @@ class PublishGates(unittest.TestCase):
 
     def test_existing_release_cannot_be_overwritten(self):
         checks = [{'check_runs': [check('validate (ubuntu-latest)'), check('validate (windows-latest)')]}]
-        with patch.dict('os.environ', ENV, clear=True), patch.object(publish_preview, 'gh', side_effect=[
+        with patch.object(publish_preview.os, 'environ', ENV), patch.object(publish_preview, 'gh', side_effect=[
             json.dumps(checks), json.dumps([[{'tag_name': 'v2.0.0-alpha.1'}]])]) as gh:
             with self.assertRaisesRegex(ValueError, 'already exists'): publish_preview.main()
             self.assertEqual(gh.call_count, 2)
